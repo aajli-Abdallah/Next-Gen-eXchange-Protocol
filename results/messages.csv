@@ -1,0 +1,9 @@
+mode,loss_pct,on_time_pct,delivered_pct,p99_ms,wire_MB
+deadline,1.0,99.1,100.0,116,1.02
+reliable,1.0,99.1,100.0,116,1.02
+deadline,3.0,94.8,98.9,225,1.08
+reliable,3.0,92.2,100.0,352,1.1
+deadline,5.0,85.8,95.0,243,1.1
+reliable,5.0,66.2,100.0,861,1.14
+deadline,10.0,53.3,76.3,252,0.92
+reliable,10.0,9.0,95.7,6286,1.14

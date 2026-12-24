@@ -1,0 +1,13 @@
+summary of summaries:
+
+analyzed: nxp_handshake.spthy
+
+  processing time: 45.48s
+  
+  executable (exists-trace): verified (11 steps)
+  server_authentication (all-traces): verified (11 steps)
+  hybrid_secrecy_with_forward_secrecy (all-traces): verified (59 steps)
+  both_broken_attack (exists-trace): verified (21 steps)
+  client_authentication (all-traces): falsified - found trace (18 steps)
+
+==============================================================================

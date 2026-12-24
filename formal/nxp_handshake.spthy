@@ -1,0 +1,90 @@
+theory NXP_Handshake
+begin
+/* Symbolic (Dolev-Yao) model of the NXP v1.0.0 handshake. (c) 2026 AAJLI Abdallah
+   The KEM is modelled as public-key encryption of a fresh key, X25519 as ideal DH,
+   Ed25519 and ML-DSA-65 as two independent ideal signature keys.
+   "Break_*" rules model a cryptanalytic break of one component of one session. */
+builtins: diffie-hellman, hashing, asymmetric-encryption, symmetric-encryption, signing
+
+functions: hmac/2, kdf/2
+
+restriction Eq: "All x y #i. Eq(x,y)@i ==> x = y"
+
+rule Server_Identity:
+  [ Fr(~s1), Fr(~s2) ]
+  --[ Identity($S) ]->
+  [ !Ltk($S, ~s1, ~s2), !Pk($S, pk(~s1), pk(~s2)), Out(<pk(~s1), pk(~s2)>) ]
+
+rule Compromise_Server:
+  [ !Ltk(S, s1, s2) ] --[ Compromised(S) ]-> [ Out(<s1, s2>) ]
+
+rule Client_Hello:
+  [ Fr(~dk), Fr(~x), Fr(~cid), !Pk(S, p1, p2) ]
+  --[ Started(~cid) ]->
+  [ Out(<~cid, pk(~dk), 'g'^~x>), C_State(~cid, S, ~dk, ~x, p1, p2),
+    !KemSecret(~cid, ~dk), !DhSecret(~cid, ~x) ]
+
+rule Server_Response:
+  let ct  = aenc(~k, kemPk)
+      gy  = 'g'^~y
+      th1 = h(<kemPk, gx, cid, ct, gy>)
+      hs  = kdf(<~k, gx^~y>, th1)
+      id  = <pk(s1), pk(s2)>
+      sg  = <sign(h(<th1, id>), s1), sign(h(<th1, id>), s2)>
+      th2 = h(<th1, sg>)
+      fin = hmac(th2, kdf(hs, 'sfin'))
+      th3 = h(<th2, fin>)
+      app = kdf(hs, <'app', th3>)
+  in
+  [ In(<cid, kemPk, gx>), !Ltk($S, s1, s2), Fr(~k), Fr(~y) ]
+  --[ Server_Accept_Keys($S, cid, app) ]->
+  [ Out(<cid, ct, gy, senc(<sg, fin>, kdf(hs, 'shs'))>),
+    S_State(cid, $S, hmac(th3, kdf(hs, 'cfin')), app) ]
+
+rule Client_Finish:
+  let k   = adec(ct, ~dk)
+      th1 = h(<pk(~dk), 'g'^~x, cid, ct, gy>)
+      hs  = kdf(<k, gy^~x>, th1)
+      th2 = h(<th1, <sg1, sg2>>)
+      fin = hmac(th2, kdf(hs, 'sfin'))
+      th3 = h(<th2, fin>)
+      app = kdf(hs, <'app', th3>)
+  in
+  [ C_State(cid, S, ~dk, ~x, p1, p2),
+    In(<cid, ct, gy, senc(<<sg1, sg2>, fin>, kdf(hs, 'shs'))>) ]
+  --[ Eq(verify(sg1, h(<th1, <p1, p2>>), p1), true),
+      Eq(verify(sg2, h(<th1, <p1, p2>>), p2), true),
+      Client_Accept(S, cid, app) ]->
+  [ Out(<cid, hmac(th3, kdf(hs, 'cfin'))>) ]
+
+rule Server_Finish:
+  [ S_State(cid, S, expected, app), In(<cid, expected>) ]
+  --[ Server_Complete(S, cid, app) ]-> [ ]
+
+rule Break_KEM: [ !KemSecret(cid, dk) ] --[ BrokeKEM(cid) ]-> [ Out(dk) ]
+rule Break_DH:  [ !DhSecret(cid, x) ]   --[ BrokeDH(cid) ]->  [ Out(x) ]
+
+lemma executable: exists-trace
+  "Ex S c k #i #j. Client_Accept(S,c,k)@i & Server_Complete(S,c,k)@j
+     & not (Ex T #r. Compromised(T)@r) & not (Ex d #r. BrokeKEM(d)@r)
+     & not (Ex d #r. BrokeDH(d)@r)"
+
+lemma server_authentication:
+  "All S c k #i. Client_Accept(S,c,k)@i ==>
+     (Ex #j. Server_Accept_Keys(S,c,k)@j & j < i)
+   | (Ex #r. Compromised(S)@r & r < i)"
+
+lemma hybrid_secrecy_with_forward_secrecy:
+  "All S c k #i #j. Client_Accept(S,c,k)@i & K(k)@j ==>
+     (Ex #r. Compromised(S)@r & r < i)
+   | ((Ex #a. BrokeKEM(c)@a) & (Ex #b. BrokeDH(c)@b))"
+
+/* Sanity check: breaking BOTH components must give an attack. */
+lemma both_broken_attack: exists-trace
+  "Ex S c k #i #j. Client_Accept(S,c,k)@i & K(k)@j
+     & not (Ex #r. Compromised(S)@r)"
+
+/* Expected to be FALSIFIED: v1.0.0 has no client authentication. */
+lemma client_authentication:
+  "All S c k #i. Server_Complete(S,c,k)@i ==> Ex #j. Client_Accept(S,c,k)@j"
+end
